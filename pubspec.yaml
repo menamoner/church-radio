@@ -1,0 +1,21 @@
+name: church_radio
+description: Church Radio - simple large-button radio for elderly users (personal app by Mina Monir)
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  just_audio: ^0.9.40
+  just_audio_background: ^0.0.1-beta.13
+  http: ^1.2.2
+  shared_preferences: ^2.3.2
+  permission_handler: ^12.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/

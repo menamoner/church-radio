@@ -1,0 +1,97 @@
+name: Build Church Radio APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Locate project
+        run: echo "PROJ=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Create Android scaffolding
+        run: |
+          set -e
+          cd "$PROJ"
+          flutter create --platforms=android --org com.menamoner --project-name church_radio .
+          rm -rf test
+
+      - name: Fetch personal logo (falls back to placeholder)
+        run: |
+          cd "$PROJ"
+          mkdir -p assets
+          for BR in main master; do
+            if curl -fsSL -o /tmp/logo.png "https://raw.githubusercontent.com/menamoner/mina-assets/$BR/logo_fixed.png"; then
+              if [ "$(stat -c%s /tmp/logo.png)" -gt 2000 ]; then
+                cp /tmp/logo.png assets/logo.png
+                echo "logo downloaded from $BR"
+                break
+              fi
+            fi
+          done
+
+      - name: Patch Android manifest
+        run: |
+          cd "$PROJ"
+          python3 tools/patch_android.py
+
+      - name: Install launcher icon
+        run: |
+          cd "$PROJ"
+          for d in tools/icons/mipmap-*; do
+            n=$(basename "$d")
+            mkdir -p "android/app/src/main/res/$n"
+            cp "$d/ic_launcher.png" "android/app/src/main/res/$n/ic_launcher.png"
+          done
+
+      - name: Fix old proguard setting inside plugins (new Android Gradle Plugin)
+        run: |
+          cd "$PROJ"
+          flutter pub get
+          PC="${PUB_CACHE:-$HOME/.pub-cache}"
+          grep -rl "proguard-android.txt" "$PC"/hosted/pub.dev/*/android 2>/dev/null | xargs -r sed -i "s/proguard-android\.txt/proguard-android-optimize.txt/g" || true
+          grep -rn "proguard-android" "$PC"/hosted/pub.dev/flutter_inappwebview_android*/android 2>/dev/null | head -5 || true
+
+      - name: Build release APK
+        run: |
+          cd "$PROJ"
+          flutter build apk --release
+
+      - name: Name APK with version
+        run: |
+          cd "$PROJ"
+          VER=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          mkdir -p /tmp/out
+          cp build/app/outputs/flutter-apk/app-release.apk "/tmp/out/ChurchRadio-v${VER}.apk"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChurchRadio-v${{ env.VER }}
+          path: /tmp/out/ChurchRadio-v${{ env.VER }}.apk
+
+      - name: Publish as GitHub release (direct APK download)
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VER }}
+          name: Church Radio v${{ env.VER }}
+          files: /tmp/out/ChurchRadio-v${{ env.VER }}.apk
